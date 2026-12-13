@@ -19,7 +19,11 @@ import {
   isAgyMacKeychainHost,
   syncAgyUnifiedSessionFlag
 } from './agy-unified-session'
-import { AGY_UNIFIED_LOGIN_FILE, syncAgyUnifiedLogin } from './agy-unified-login'
+import {
+  AGY_UNIFIED_LOGIN_FILE,
+  agyOwnLoginMarkerRule,
+  syncAgyUnifiedLogin
+} from './agy-unified-login'
 
 const TOKEN_FILE = 'antigravity-oauth-token'
 // Staging temps of the legacy login and of the unified login files.
@@ -84,7 +88,9 @@ export async function copyAgyLoginIntoAppDataDir(
 ): Promise<boolean | 'pending'> {
   const legacy = await copyLegacyAgyLogin(folder, userHome, google)
   // On a macOS keychain host the flag stands for the keychain's login and is synced below instead.
-  const marker = (await isAgyMacKeychainHost(userHome, env)) ? 'skip' : 'withToken'
+  const marker = (await isAgyMacKeychainHost(userHome, env))
+    ? 'skip'
+    : await agyOwnLoginMarkerRule(userHome)
   const unified =
     legacy === 'pending' ||
     (await syncAgyUnifiedLogin(

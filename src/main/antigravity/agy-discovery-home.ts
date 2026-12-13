@@ -22,7 +22,7 @@ import {
 } from './native-file-credential-switch-wait'
 import { reconcileAbandonedAntigravityCredentialSwitch } from './native-file-credentials'
 import { isAgyMacKeychainHost, syncAgyUnifiedSessionFlag } from './agy-unified-session'
-import { copyAgyUnifiedLoginInto } from './agy-unified-login'
+import { agyOwnLoginMarkerRule, copyAgyUnifiedLoginInto } from './agy-unified-login'
 
 // A crashed host's stdio child can briefly outlive it while its supervisor drains.
 const CRASH_GRACE_MS = 5 * 60_000
@@ -159,10 +159,17 @@ export async function agyDiscoveryHomeArgs(
     const env = options?.env ?? process.env
     const ownHome = appData === 'antigravity-cli'
     const keychain = await isAgyMacKeychainHost(ownHome ? dirname(sourceHome) : homedir(), env)
+    // From agy's own home a selected saved account's legacy login wins; an Orca home was staged so.
     await copyAgyUnifiedLoginInto(
       target,
       from,
-      !keychain ? 'withToken' : ownHome ? 'skip' : 'alone'
+      keychain
+        ? ownHome
+          ? 'skip'
+          : 'alone'
+        : ownHome
+          ? await agyOwnLoginMarkerRule(dirname(sourceHome))
+          : 'withToken'
     )
     if (ownHome) {
       await syncAgyUnifiedSessionFlag(target, dirname(sourceHome), true, env)

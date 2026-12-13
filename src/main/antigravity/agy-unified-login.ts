@@ -6,10 +6,13 @@
 
 import { randomUUID } from 'node:crypto'
 import { chmod, lstat, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import type { AgyLoginStoreSnapshot } from './agy-login-store-snapshot'
 import { readAntigravityCredentialFile } from './native-file-credentials'
 import { AGY_UNIFIED_SESSION_FLAG } from './agy-unified-session'
+import { AGY_HOST_SELECTION } from './agy-account-selection'
+import { getAppEnvironment } from '../../shared/app-lifecycle/app-environment'
+import { getAntigravityWindowsHome } from './native-windows-credentials'
 
 const AGY_LEGACY_LOGIN_FILE = 'antigravity-oauth-token'
 export const AGY_UNIFIED_LOGIN_FILE = 'antigravity-oauth-token-unified'
@@ -52,13 +55,15 @@ async function writeCopy(file: string, contents: Buffer): Promise<void> {
   }
 }
 
-/** How a copy treats the session marker. `withToken`: a file-store host, where a marker without its
- *  token reads to agy as an active unified session it can't sign in with, and a marker beside a
- *  legacy login makes agy ignore that login, so the marker is copied only beside the unified token
- *  and only where there is no legacy token. `alone`: copied whenever present, from an Orca home a macOS keychain host
- *  already staged (the marker stands for the keychain's unified login there). `skip`: never touched,
- *  where `syncAgyUnifiedSessionFlag` keeps it. */
-export type AgyUnifiedMarkerRule = 'withToken' | 'alone' | 'skip'
+/** How a copy treats the session marker. On a file-store host a marker without its token reads to
+ *  agy as an active unified session it can't sign in with, so it is copied only beside the unified
+ *  token: `withToken` copies it as the source has it (beside a legacy token too, where agy itself
+ *  ignores the legacy login for the unified one); `legacyWins` drops it beside a legacy token Orca
+ *  restored for a selected saved account, which the marker would make agy ignore. `alone`: copied
+ *  whenever present, from an Orca home a macOS keychain host already staged (the marker stands for
+ *  the keychain's unified login there). `skip`: never touched, where `syncAgyUnifiedSessionFlag`
+ *  keeps it. */
+export type AgyUnifiedMarkerRule = 'withToken' | 'legacyWins' | 'alone' | 'skip'
 
 /** The unified login files from `sourceDir` that belong in a copy, in `AGY_UNIFIED_LOGIN_FILES`
  *  order, `null` for each that doesn't; `rewriting` while agy has truncated the token to rewrite
@@ -74,15 +79,34 @@ async function readAgyUnifiedLoginSources(
   if (token !== null && token.length === 0) {
     return 'rewriting'
   }
-  // A legacy login wins, as selecting a saved account writes one: a flag beside it would make agy
-  // ignore it for the unified login.
   if (
-    marker === 'withToken' &&
-    (token === null || (await mayExist(join(sourceDir, AGY_LEGACY_LOGIN_FILE))))
+    (marker === 'withToken' || marker === 'legacyWins') &&
+    (token === null ||
+      (marker === 'legacyWins' && (await mayExist(join(sourceDir, AGY_LEGACY_LOGIN_FILE)))))
   ) {
     sources[1] = null
   }
   return sources
+}
+
+/** How a file-store copy from agy's own login in `userHome` treats the marker: `legacyWins` while a
+ *  saved account is selected, as Orca restored it there as the legacy token. The selection belongs
+ *  to the host this process runs agy on, whose vault it was read from (a WSL distro or SSH host
+ *  runs its own runtime with its own); a copy from any other home ignores it. */
+export async function agyOwnLoginMarkerRule(userHome: string): Promise<'withToken' | 'legacyWins'> {
+  let hostHome: string
+  try {
+    hostHome =
+      process.platform === 'win32'
+        ? getAntigravityWindowsHome(process.env)
+        : getAppEnvironment().getPath('home')
+  } catch {
+    return 'withToken'
+  }
+  if (resolve(hostHome) !== resolve(userHome)) {
+    return 'withToken'
+  }
+  return (await AGY_HOST_SELECTION.atLaunch().catch(() => '')) !== '' ? 'legacyWins' : 'withToken'
 }
 
 /** Writes the files `sources` holds into `folder`, each private (0600), the token first. */
@@ -120,7 +144,7 @@ export async function syncAgyUnifiedLogin(
   folder: string,
   sourceDir: string,
   google: boolean,
-  marker: 'withToken' | 'skip'
+  marker: 'withToken' | 'legacyWins' | 'skip'
 ): Promise<boolean> {
   try {
     const sources = google
