@@ -89,11 +89,18 @@ async function readAgyUnifiedLoginSources(
   return sources
 }
 
-/** How a file-store copy from agy's own login in `userHome` treats the marker: `legacyWins` while a
- *  saved account is selected, as Orca restored it there as the legacy token. The selection belongs
- *  to the host this process runs agy on, whose vault it was read from (a WSL distro or SSH host
- *  runs its own runtime with its own); a copy from any other home ignores it. */
-export async function agyOwnLoginMarkerRule(userHome: string): Promise<'withToken' | 'legacyWins'> {
+/** How a file-store copy from agy's own login in `userHome` treats the marker: `legacyWins` where a
+ *  saved account is selected, as Orca restored it there as the legacy token. `savedAccount` is the
+ *  launch's own answer, from restoring the selected account just before; without one, the
+ *  selection of the host this process runs agy on, whose vault it was read from (a WSL distro or
+ *  SSH host runs its own runtime with its own), and only for a copy from that host's agy home. */
+export async function agyOwnLoginMarkerRule(
+  userHome: string,
+  savedAccount?: boolean
+): Promise<'withToken' | 'legacyWins'> {
+  if (savedAccount !== undefined) {
+    return savedAccount ? 'legacyWins' : 'withToken'
+  }
   let hostHome: string
   try {
     hostHome =

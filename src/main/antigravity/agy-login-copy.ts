@@ -72,9 +72,22 @@ export function copyAgyLoginIntoOrcaHome(
   chatHome: string,
   userHome: string,
   google: boolean,
-  env: NodeJS.ProcessEnv = process.env
+  env: NodeJS.ProcessEnv = process.env,
+  options?: AgyLoginCopyOptions
 ): Promise<boolean | 'pending'> {
-  return copyAgyLoginIntoAppDataDir(join(chatHome, ANTIGRAVITY_ACP_HOME), userHome, google, env)
+  return copyAgyLoginIntoAppDataDir(
+    join(chatHome, ANTIGRAVITY_ACP_HOME),
+    userHome,
+    google,
+    env,
+    options
+  )
+}
+
+export type AgyLoginCopyOptions = {
+  /** Whether this launch restored a selected saved account as agy's legacy login, whose login then
+   *  wins over a unified session's flag; unset reads the host's selection. */
+  savedAccount?: boolean
 }
 
 /** Keeps an app-data folder holding a private copy of agy's own login files for a Google method:
@@ -84,13 +97,14 @@ export async function copyAgyLoginIntoAppDataDir(
   folder: string,
   userHome: string,
   google: boolean,
-  env: NodeJS.ProcessEnv = process.env
+  env: NodeJS.ProcessEnv = process.env,
+  options?: AgyLoginCopyOptions
 ): Promise<boolean | 'pending'> {
   const legacy = await copyLegacyAgyLogin(folder, userHome, google)
   // On a macOS keychain host the flag stands for the keychain's login and is synced below instead.
   const marker = (await isAgyMacKeychainHost(userHome, env))
     ? 'skip'
-    : await agyOwnLoginMarkerRule(userHome)
+    : await agyOwnLoginMarkerRule(userHome, options?.savedAccount)
   const unified =
     legacy === 'pending' ||
     (await syncAgyUnifiedLogin(

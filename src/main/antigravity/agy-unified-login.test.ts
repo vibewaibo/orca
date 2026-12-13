@@ -15,7 +15,11 @@ import type * as AppEnvironment from '../../shared/app-lifecycle/app-environment
 import { AGY_HOST_SELECTION } from './agy-account-selection'
 import { agyCredentialPresence } from './agy-credential-presence'
 import { agyDiscoveryHomeArgs } from './agy-discovery-home'
-import { copyAgyLoginIntoAppDataDir, removeAgyLoginFromAppDataDir } from './agy-login-copy'
+import {
+  copyAgyLoginIntoAppDataDir,
+  copyAgyLoginIntoOrcaHome,
+  removeAgyLoginFromAppDataDir
+} from './agy-login-copy'
 import { stripAntigravitySessionSlotDir } from './antigravity-session-slot-cleanup'
 
 const LEGACY = 'antigravity-oauth-token'
@@ -116,6 +120,43 @@ describe("agy's unified login in isolated homes", () => {
     await agyDiscoveryHomeArgs(folder, join(userHome, '.gemini'), { env: FILE_STORE })
     expect(existsSync(join(folder, 'agy-home', 'antigravity-cli', LEGACY))).toBe(true)
     expect(existsSync(join(folder, 'agy-home', 'antigravity-cli', MARKER))).toBe(false)
+  })
+
+  it("follows the launch's own saved-account answer over the host selection", async () => {
+    const { userHome } = userHomeWith({ legacy: true, unified: true, marker: true })
+    hostSelection(userHome, null)
+    const restored = tempDir()
+    const opts = { savedAccount: true }
+    expect(await copyAgyLoginIntoAppDataDir(restored, userHome, true, FILE_STORE, opts)).toBe(true)
+    expect(existsSync(join(restored, MARKER))).toBe(false)
+
+    hostSelection(userHome, 'acct-b')
+    const foreign = tempDir()
+    const none = { savedAccount: false }
+    expect(await copyAgyLoginIntoAppDataDir(foreign, userHome, true, FILE_STORE, none)).toBe(true)
+    expect(existsSync(join(foreign, MARKER))).toBe(true)
+  })
+
+  it('signs a chat and its model listings in the same way', async () => {
+    for (const selected of [null, 'acct-b']) {
+      const { userHome } = userHomeWith({ legacy: true, unified: true, marker: true })
+      hostSelection(userHome, selected)
+      const chatHome = tempDir()
+      mkdirSync(join(chatHome, 'antigravity-acp'))
+      const savedAccount = selected !== null
+      expect(
+        await copyAgyLoginIntoOrcaHome(chatHome, userHome, true, FILE_STORE, { savedAccount })
+      ).toBe(true)
+      const fromOwn = tempDir()
+      await agyDiscoveryHomeArgs(fromOwn, join(userHome, '.gemini'), { env: FILE_STORE })
+      const fromChat = tempDir()
+      await agyDiscoveryHomeArgs(fromChat, chatHome, { env: FILE_STORE })
+      const staged = existsSync(join(chatHome, 'antigravity-acp', MARKER))
+      expect(staged).toBe(!savedAccount)
+      expect(existsSync(join(fromOwn, 'agy-home', 'antigravity-cli', MARKER))).toBe(staged)
+      expect(existsSync(join(fromChat, 'agy-home', 'antigravity-acp', MARKER))).toBe(staged)
+      expect(existsSync(join(fromChat, 'agy-home', 'antigravity-acp', UNIFIED))).toBe(true)
+    }
   })
 
   it("ignores a saved account selected for another host's agy home", async () => {

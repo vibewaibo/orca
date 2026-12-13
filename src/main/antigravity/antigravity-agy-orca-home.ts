@@ -215,7 +215,9 @@ function orcaHomeAccount(folderName: string, role: 'chat' | 'naming' = 'chat'): 
         home,
         user,
         isGoogle(auth.method),
-        resolveProviderChildEnv({ env, envToDelete }, process.env)
+        resolveProviderChildEnv({ env, envToDelete }, process.env),
+        // A selected saved account this launch restored as agy's legacy login wins in the copy.
+        login === undefined ? {} : { savedAccount: !('foreign' in login) && login.target !== '' }
       )
       if (copied === 'pending') {
         const error = new Error('Antigravity is switching accounts; try again in a moment.')
