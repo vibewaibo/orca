@@ -11,6 +11,7 @@ import type { AgyLoginStoreSnapshot } from './agy-login-store-snapshot'
 import { readAntigravityCredentialFile } from './native-file-credentials'
 import { AGY_UNIFIED_SESSION_FLAG } from './agy-unified-session'
 
+const AGY_LEGACY_LOGIN_FILE = 'antigravity-oauth-token'
 export const AGY_UNIFIED_LOGIN_FILE = 'antigravity-oauth-token-unified'
 export const AGY_UNIFIED_SESSION_MARKER = AGY_UNIFIED_SESSION_FLAG
 /** The token first, so an agy that finds the marker also finds the token beside it. */
@@ -27,6 +28,13 @@ const readOrNull = (path: string): Promise<Buffer | null> =>
     throw error
   })
 
+/** False only for a path that is certainly missing. */
+const mayExist = (path: string): Promise<boolean> =>
+  stat(path).then(
+    () => true,
+    (error: NodeJS.ErrnoException) => error.code !== 'ENOENT'
+  )
+
 /** Copies one file in, written aside and renamed so an agy reading it never sees half a file. */
 async function writeCopy(file: string, contents: Buffer): Promise<void> {
   const entry = await lstat(file).catch(() => null)
@@ -35,16 +43,19 @@ async function writeCopy(file: string, contents: Buffer): Promise<void> {
     return
   }
   const temp = `${file}.${process.pid}-${randomUUID()}.tmp`
-  await writeFile(temp, contents, { mode: 0o600 })
-  await rename(temp, file).catch(async (error: unknown) => {
+  try {
+    await writeFile(temp, contents, { mode: 0o600 })
+    await rename(temp, file)
+  } catch (error) {
     await rm(temp, { force: true })
     throw error
-  })
+  }
 }
 
 /** How a copy treats the session marker. `withToken`: a file-store host, where a marker without its
- *  token reads to agy as an active unified session it can't sign in with, so the marker is copied
- *  only beside the token. `alone`: copied whenever present, from an Orca home a macOS keychain host
+ *  token reads to agy as an active unified session it can't sign in with, and a marker beside a
+ *  legacy login makes agy ignore that login, so the marker is copied only beside the unified token
+ *  and only where there is no legacy token. `alone`: copied whenever present, from an Orca home a macOS keychain host
  *  already staged (the marker stands for the keychain's unified login there). `skip`: never touched,
  *  where `syncAgyUnifiedSessionFlag` keeps it. */
 export type AgyUnifiedMarkerRule = 'withToken' | 'alone' | 'skip'
@@ -63,7 +74,12 @@ async function readAgyUnifiedLoginSources(
   if (token !== null && token.length === 0) {
     return 'rewriting'
   }
-  if (marker === 'withToken' && token === null) {
+  // A legacy login wins, as selecting a saved account writes one: a flag beside it would make agy
+  // ignore it for the unified login.
+  if (
+    marker === 'withToken' &&
+    (token === null || (await mayExist(join(sourceDir, AGY_LEGACY_LOGIN_FILE))))
+  ) {
     sources[1] = null
   }
   return sources

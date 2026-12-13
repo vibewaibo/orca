@@ -53,13 +53,28 @@ function userHomeWith(files: { legacy?: boolean; unified?: boolean; marker?: boo
 }
 
 describe("agy's unified login in isolated homes", () => {
-  it('copies the unified token and its session marker beside the legacy token', async () => {
+  it('copies the unified token and its session marker into a slot', async () => {
+    const { userHome } = userHomeWith({ unified: true, marker: true })
+    const slot = tempDir()
+    expect(await copyAgyLoginIntoAppDataDir(slot, userHome, true, FILE_STORE)).toBe(true)
+    expect(readFileSync(join(slot, UNIFIED), 'utf8')).toBe('unified-login')
+    expect(readFileSync(join(slot, MARKER), 'utf8')).toBe('')
+  })
+
+  it('lets a legacy login win: no flag beside it, so a selected saved account is the one used', async () => {
+    // A saved account restored as the legacy token, on a host that also has an `agy login` session.
     const { userHome } = userHomeWith({ legacy: true, unified: true, marker: true })
     const slot = tempDir()
+    writeFileSync(join(slot, MARKER), '')
     expect(await copyAgyLoginIntoAppDataDir(slot, userHome, true, FILE_STORE)).toBe(true)
     expect(readFileSync(join(slot, LEGACY), 'utf8')).toBe('{"token":"legacy"}')
     expect(readFileSync(join(slot, UNIFIED), 'utf8')).toBe('unified-login')
-    expect(readFileSync(join(slot, MARKER), 'utf8')).toBe('')
+    expect(existsSync(join(slot, MARKER))).toBe(false)
+
+    const folder = tempDir()
+    await agyDiscoveryHomeArgs(folder, join(userHome, '.gemini'), { env: FILE_STORE })
+    expect(existsSync(join(folder, 'agy-home', 'antigravity-cli', LEGACY))).toBe(true)
+    expect(existsSync(join(folder, 'agy-home', 'antigravity-cli', MARKER))).toBe(false)
   })
 
   it('copies a unified-only login and never creates a marker agy does not have', async () => {
